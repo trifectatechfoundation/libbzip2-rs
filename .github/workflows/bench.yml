@@ -47,11 +47,16 @@ jobs:
           . "$HOME/.cargo/env"
           rustc -Vv
           clang --version
+          CC="gcc" RUSTFLAGS="-Cllvm-args=-enable-dfa-jump-thread" cargo build --target ${{matrix.target}} -p test-libbz2-rs-sys --release --examples
+          cp target/${{matrix.target}}/release/examples/decompress decompress-gcc
+          cp target/${{matrix.target}}/release/examples/compress compress-gcc
+          cargo clean
           CC="clang" RUSTFLAGS="-Cllvm-args=-enable-dfa-jump-thread" cargo build --target ${{matrix.target}} -p test-libbz2-rs-sys --release --examples
-          cp target/${{matrix.target}}/release/examples/decompress .
-          cp target/${{matrix.target}}/release/examples/compress .
+          cp target/${{matrix.target}}/release/examples/decompress decompress-clang
+          cp target/${{matrix.target}}/release/examples/compress compress-clang
+
       - name: Benchmark
-        uses: trifectatechfoundation/benchmarker-action@d5bf2864d0d1b39716caeb5714bb9150d4149a03
+        uses: trifectatechfoundation/benchmarker-action@main
         with:
           deploy-key: "${{ secrets.BENCH_DATA_DEPLOY_KEY }}"
           bench-repo: "git@github.com:trifectatechfoundation/libbzip2-rs-bench.git"
