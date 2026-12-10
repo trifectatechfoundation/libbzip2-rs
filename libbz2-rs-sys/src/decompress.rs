@@ -615,10 +615,12 @@ pub(crate) fn decompress(
                 BZ_X_MAPPING_1 => {
                     s.state = State::BZ_X_MAPPING_1;
 
-                    uc = GET_BIT!(strm, s) as u8;
+                    if i < 16 {
+                        uc = GET_BIT!(strm, s) as u8;
 
-                    s.inUse16[i as usize] = uc == 1;
-                    i += 1;
+                        s.inUse16[i as usize] = uc == 1;
+                        i += 1;
+                    }
                     current_block = Block43;
                     continue;
                 }
@@ -634,12 +636,16 @@ pub(crate) fn decompress(
                 BZ_X_MAPPING_2 => {
                     s.state = State::BZ_X_MAPPING_2;
 
-                    uc = GET_BIT!(strm, s) as u8;
+                    if j < 16 {
+                        uc = GET_BIT!(strm, s) as u8;
 
-                    if uc == 1 {
-                        s.inUse[(i * 16 + j) as usize] = true;
+                        if uc == 1 {
+                            s.inUse[(i * 16 + j) as usize] = true;
+                        }
+
+                        j += 1;
                     }
-                    j += 1;
+
                     current_block = Block28;
                 }
                 BZ_X_SELECTOR_1 => {
@@ -706,8 +712,8 @@ pub(crate) fn decompress(
                     uc = GET_BIT!(strm, s) as u8;
 
                     match uc {
-                        0 => curr += 1,
-                        _ => curr -= 1,
+                        0 => curr = curr.wrapping_add(1),
+                        _ => curr = curr.wrapping_sub(1),
                     }
 
                     current_block = Block45;
@@ -1019,8 +1025,14 @@ pub(crate) fn decompress(
 
                             let mut pos: [u8; 6] = [0, 1, 2, 3, 4, 5];
                             for i in 0..usize::from(nSelectors) {
-                                rotate_right_1(&mut pos[..=usize::from(s.selectorMtf[i])]);
-                                s.selector[i] = pos[0];
+                                let v = s.selectorMtf[i];
+
+                                if let Some(prefix) = pos.get_mut(..=usize::from(v)) {
+                                    rotate_right_1(prefix);
+                                    s.selector[i] = pos[0];
+                                } else {
+                                    error!(BZ_DATA_ERROR);
+                                }
                             }
 
                             // Try to read the coding tables in one go if there is sufficient input.
