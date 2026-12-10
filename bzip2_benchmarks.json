@@ -20,9 +20,9 @@
             "toolchain": "rustc"
         },
         "bzip2-gcc": {
-            "name": "bzip2 (Clang)",
+            "name": "bzip2 (GCC)",
             "version": "./compress-gcc version-c",
-            "toolchain": "clang"
+            "toolchain": "gcc"
         },
         "bzip2-clang": {
             "name": "bzip2 (Clang)",
