@@ -21,7 +21,7 @@ const SAMPLE1_BZ2: &[u8] = include_bytes!("../../tests/input/quick/sample1.bz2")
 
 #[macro_export]
 macro_rules! assert_eq_rs_c {
-    ($tt:tt) => {{
+    ($($tt:tt)*) => {{
         #[cfg(not(miri))]
         #[allow(clippy::macro_metavars_in_unsafe)]
         #[allow(unused_unsafe)]
@@ -44,7 +44,7 @@ macro_rules! assert_eq_rs_c {
                 ) -> c_int;
             }
 
-            $tt
+            $($tt)*
         };
 
         #[allow(clippy::macro_metavars_in_unsafe)]
@@ -56,7 +56,7 @@ macro_rules! assert_eq_rs_c {
             use decompress_rs_with_capacity as decompress_with_capacity;
             use libbz2_rs_sys::*;
 
-            $tt
+            $($tt)*
         };
 
         #[cfg(not(miri))]
@@ -1693,4 +1693,81 @@ fn decompress_zero_avail_out() {
 
         BZ2_bzDecompressEnd(&mut strm);
     })
+}
+
+// Test that we don't panic on invalid re-entry.
+//
+// Technically this is not a supported use of the library, but we still should
+// match the C reference where possible.
+//
+// See https://github.com/trifectatechfoundation/libbzip2-rs/issues/158.
+macro_rules! decompress_reentry_after_error {
+    ($input:expr, $small:expr) => {{
+        let input: &[u8] = $input;
+        let small = i32::from($small);
+        let mut output = [0u8; 64];
+
+        let mut strm = MaybeUninit::<bz_stream>::zeroed();
+        assert_eq!(BZ2_bzDecompressInit(strm.as_mut_ptr(), 0, small), BZ_OK);
+
+        let strm = strm.assume_init_mut();
+
+        strm.next_in = input.as_ptr().cast_mut().cast();
+        strm.avail_in = input.len() as _;
+        strm.next_out = output.as_mut_ptr().cast();
+        strm.avail_out = output.len() as _;
+
+        let first = BZ2_bzDecompress(strm);
+        let second = BZ2_bzDecompress(strm);
+
+        let total_out = strm.total_out_lo32;
+        BZ2_bzDecompressEnd(strm);
+
+        (first, second, total_out, output)
+    }};
+}
+
+#[test]
+fn decompress_reentry_after_error_mapping_1() {
+    let input = [
+        66u8, 90, 104, 50, 49, 65, 89, 38, 83, 89, 255, 255, 0, 255, 0, 0, 255, 0, 0, 0,
+    ];
+
+    assert_eq_rs_c!(decompress_reentry_after_error!(&input, false));
+}
+
+#[test]
+fn decompress_reentry_after_error_mapping_2() {
+    let input = [
+        66u8, 90, 104, 49, 49, 65, 89, 38, 83, 89, 41, 250, 0, 0, 0, 0, 32, 32, 32, 0, 0, 0, 0, 89,
+    ];
+
+    assert_eq_rs_c!(decompress_reentry_after_error!(&input, true));
+}
+
+#[test]
+fn decompress_reentry_after_error_coding_3() {
+    let input = [
+        66u8, 90, 104, 50, 49, 65, 89, 38, 83, 89, 41, 63, 255, 255, 0, 36, 44, 44, 0, 36, 44, 0,
+        0, 0, 0, 224, 0, 57, 36, 44, 44, 0, 36, 125,
+    ];
+
+    assert_eq_rs_c!(decompress_reentry_after_error!(&input, true));
+}
+
+#[test]
+fn decompress_reentry_after_error_selector_mtf() {
+    use libbz2_rs_sys::*;
+
+    let input = [
+        66u8, 90, 104, 50, 49, 65, 89, 38, 83, 89, 38, 63, 255, 255, 0, 36, 44, 44, 0, 36, 44, 0,
+        0, 0, 0, 224, 0, 158, 63, 90, 104, 49, 252, 0, 90,
+    ];
+
+    // C reads out of bounds with this setup, so only check our own output.
+    let (first, second, total_out, _) = unsafe { decompress_reentry_after_error!(&input, true) };
+
+    assert_eq!(first, BZ_DATA_ERROR);
+    assert_eq!(second, BZ_DATA_ERROR);
+    assert_eq!(total_out, 0);
 }
