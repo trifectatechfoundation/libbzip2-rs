@@ -648,7 +648,7 @@ pub(crate) struct DState {
     pub mtfa: [u8; 4096],
     pub mtfbase: [u16; 16],
     pub selector: [u8; 18002],
-    pub selectorMtf: [u8; 18002],
+    pub selectorMtf: [u8; BZ_MAX_SELECTORS as usize],
     pub len: [[u8; 258]; 6],
     pub limit: [[i32; 258]; 6],
     pub base: [[i32; 258]; 6],
