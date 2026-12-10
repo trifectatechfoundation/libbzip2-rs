@@ -68,3 +68,9 @@ name = "compress_then_decompress"
 path = "fuzz_targets/compress_then_decompress.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "decompress_post_error_reentry"
+path = "fuzz_targets/decompress_post_error_reentry.rs"
+test = false
+doc = false
