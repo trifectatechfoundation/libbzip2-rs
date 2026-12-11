@@ -1257,7 +1257,7 @@ fn initialize_mtfa(mtfa: &mut [u8; 4096], mtfbase: &mut [u16; 16], nextSym: u16)
         let uc = mtfa[base + off];
 
         // shift this range one to the right
-        mtfa.copy_within(base..base + off, base + 1);
+        rotate_right_1(&mut mtfa[base..=base + off]);
 
         mtfbase[lno] += 1;
         while lno > 0 {
@@ -1283,21 +1283,28 @@ fn initialize_mtfa(mtfa: &mut [u8; 4096], mtfbase: &mut [u16; 16], nextSym: u16)
     }
 }
 
+#[inline]
 fn rotate_right_1(slice: &mut [u8]) {
-    match slice {
-        [] | [_] => { /* ignore */ }
-        [a, b] => {
-            // The 2-element case is fairly common, and because we already branch on the length,
-            // the check for `len == 2` is very cheap.
-            //
-            // On x86_64 the `rol` instruction is used to swap the bytes with just 1 instruction.
-            // See https://godbolt.org/z/385K7qs91
-            core::mem::swap(a, b)
-        }
-        [.., last] => {
-            let last = *last;
-            slice.copy_within(0..slice.len() - 1, 1);
-            slice[0] = last;
-        }
+    let n = slice.len();
+    let [.., _, last] = *slice else {
+        return;
+    };
+
+    macro_rules! shift {
+        ($k:expr) => {{
+            let head: [u8; $k] = slice[..$k].try_into().unwrap();
+            let tail: [u8; $k] = slice[n - 1 - $k..n - 1].try_into().unwrap();
+            slice[1..][..$k].copy_from_slice(&head);
+            slice[n - $k..].copy_from_slice(&tail);
+        }};
     }
+    match n {
+        2 => slice[1] = slice[0],
+        3..=4 => shift!(2),
+        5..=8 => shift!(4),
+        9..=16 => shift!(8),
+        _ => slice.copy_within(..n - 1, 1),
+    }
+
+    slice[0] = last;
 }
