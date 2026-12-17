@@ -9,6 +9,9 @@ repository.workspace = true
 rust-version.workspace = true
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 bzip2-sys = { version = "0.1.11", features = ["static"] }
 libbz2-rs-sys = { workspace = true, default-features = true, features = ["testing-prefix"] }
