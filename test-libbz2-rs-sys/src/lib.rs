@@ -1485,7 +1485,6 @@ mod high_level_interface {
     }
 
     #[test]
-    #[cfg(unix)]
     fn bzopen_write_new_file() {
         // BZ2_bzopen in write mode must be able to create a new file.
         let p = std::env::temp_dir().join("bzopen_write_new_file_test.bz2");
@@ -1516,6 +1515,65 @@ mod high_level_interface {
         // The file should exist and be non-empty.
         let meta = std::fs::metadata(&p).unwrap();
         assert_ne!(meta.len(), 0);
+    }
+
+    #[test]
+    fn bzopen_read_write_roundtrip() {
+        // BZ2_bzopen must accept real paths on every platform, for both read and write modes.
+        let p = std::env::temp_dir().join("bzopen_read_write_roundtrip_test.bz2");
+
+        let path_cstr = format!("{}\0", p.display());
+        let path = path_cstr.as_ptr().cast::<c_char>();
+
+        let data: Vec<u8> = (0..4096u32).map(|i| (i % 251) as u8).collect();
+
+        let writer = unsafe { libbz2_rs_sys::BZ2_bzopen(path, WB_MODE) };
+        assert!(
+            !writer.is_null(),
+            "BZ2_bzopen in write mode should create a new file"
+        );
+
+        let mut bzerr: c_int = 0;
+        unsafe {
+            libbz2_rs_sys::BZ2_bzWrite(
+                &mut bzerr,
+                writer,
+                data.as_ptr().cast::<c_void>(),
+                data.len() as c_int,
+            )
+        };
+        assert_eq!(bzerr, libbz2_rs_sys::BZ_OK, "BZ2_bzWrite should succeed");
+
+        unsafe { libbz2_rs_sys::BZ2_bzclose(writer) };
+
+        let reader = unsafe { libbz2_rs_sys::BZ2_bzopen(path, RB_MODE) };
+        assert!(
+            !reader.is_null(),
+            "BZ2_bzopen in read mode should open the file"
+        );
+
+        let mut out = Vec::new();
+        let mut buf = [0u8; 257];
+        loop {
+            let n = unsafe {
+                libbz2_rs_sys::BZ2_bzread(
+                    reader,
+                    buf.as_mut_ptr().cast::<c_void>(),
+                    buf.len() as c_int,
+                )
+            };
+            assert!(n >= 0, "BZ2_bzread failed");
+            if n == 0 {
+                break;
+            }
+            out.extend_from_slice(&buf[..n as usize]);
+        }
+
+        unsafe { libbz2_rs_sys::BZ2_bzclose(reader) };
+
+        assert_eq!(out, data);
+        let _ = std::fs::remove_file(&p);
+        drop(path_cstr);
     }
 
     #[test]

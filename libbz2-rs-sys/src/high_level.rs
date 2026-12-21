@@ -977,7 +977,15 @@ unsafe fn bzopen_or_bzdopen(path: Option<&CStr>, open_mode: OpenMode, mode: &CSt
 
     let mode = match open_mode {
         OpenMode::Pointer => match operation {
+            // The Windows CRT `fopen` does not accept the `e` (O_CLOEXEC) mode flag:
+            // msvcrt returns NULL and the UCRT invokes the invalid parameter handler.
+            #[cfg(target_os = "windows")]
+            Operation::Reading => b"rb\0".as_slice(),
+            #[cfg(not(target_os = "windows"))]
             Operation::Reading => b"rbe\0".as_slice(),
+            #[cfg(target_os = "windows")]
+            Operation::Writing => b"wb\0".as_slice(),
+            #[cfg(not(target_os = "windows"))]
             Operation::Writing => b"wbe\0".as_slice(),
         },
         OpenMode::FileDescriptor(_) => match operation {
