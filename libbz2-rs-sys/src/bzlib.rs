@@ -334,6 +334,21 @@ mod stream {
             Some((bit_buffer, bits_used + 8))
         }
 
+        /// Hand the whole bytes left in the bit buffer back to the input.
+        ///
+        /// These bytes must have been read from the current `next_in` buffer.
+        ///
+        /// The caller is responsible for updating `self.total_in`!
+        #[must_use]
+        pub(crate) fn unread_bytes(&mut self, bit_buffer: u64, bits_used: i32) -> (u64, i32) {
+            let unused = bits_used / 8;
+
+            self.next_in = unsafe { self.next_in.sub(unused as usize) };
+            self.avail_in += unused as u32;
+
+            (bit_buffer >> (unused * 8), bits_used % 8)
+        }
+
         #[must_use]
         pub(crate) fn read_byte(&mut self) -> Option<u8> {
             if self.avail_in == 0 {
