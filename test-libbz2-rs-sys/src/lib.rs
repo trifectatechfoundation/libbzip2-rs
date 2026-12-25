@@ -1771,3 +1771,45 @@ fn decompress_reentry_after_error_selector_mtf() {
     assert_eq!(second, BZ_DATA_ERROR);
     assert_eq!(total_out, 0);
 }
+
+#[test]
+fn input_position_matches_c() {
+    fn check(input: &[u8]) {
+        assert_eq_rs_c!({
+            let mut output = vec![0u8; 1 << 14];
+            let mut strm: bz_stream = core::mem::zeroed();
+            assert_eq!(BZ2_bzDecompressInit(&mut strm, 0, 0), BZ_OK);
+
+            strm.next_in = input.as_ptr().cast_mut().cast();
+            strm.avail_in = input.len() as _;
+
+            let mut positions = vec![];
+            loop {
+                strm.next_out = output.as_mut_ptr().cast();
+                strm.avail_out = output.len() as _;
+
+                let ret = BZ2_bzDecompress(&mut strm);
+                let consumed = strm.next_in as usize - input.as_ptr() as usize;
+                positions.push((ret, consumed, strm.avail_in, strm.total_in_lo32));
+
+                if ret != BZ_OK || strm.avail_out > 0 {
+                    break;
+                }
+            }
+            BZ2_bzDecompressEnd(&mut strm);
+
+            positions
+        });
+    }
+
+    check(b"notbzip2");
+    check(b"BZh9XXXXXXXXXXXX");
+
+    let mut input = SAMPLE1_BZ2.to_vec();
+    let positions = (0..200).chain((200..input.len()).step_by(997));
+    for i in positions {
+        input[i] ^= 0x10;
+        check(&input);
+        input[i] ^= 0x10;
+    }
+}
