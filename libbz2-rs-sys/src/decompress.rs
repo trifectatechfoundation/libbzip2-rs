@@ -1242,6 +1242,12 @@ pub(crate) fn decompress(
         gMinlen,
     };
 
+    // `GET_BITS!` reads ahead. Unless it ran out of input, hand back the whole bytes it did not use,
+    // so that the input position is the same as in C.
+    if ret_val != ReturnCode::BZ_OK || s.state == State::BZ_X_OUTPUT {
+        (s.bsBuff, s.bsLive) = strm.unread_bytes(s.bsBuff, s.bsLive);
+    }
+
     // update total_in with how many bytes were read during this call
     let bytes_read = old_avail_in - strm.avail_in;
     let old_total_in_lo32 = strm.total_in_lo32;
