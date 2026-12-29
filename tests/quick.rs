@@ -449,14 +449,22 @@ mod decompress_command {
         // Wait for the child process to finish and capture output
         let output = child.wait_with_output().expect("Failed to read stdout");
 
+        let reason = if cfg!(windows) {
+            const ERROR_BROKEN_PIPE: i32 = 109;
+            let error = std::io::Error::from_raw_os_error(ERROR_BROKEN_PIPE).to_string();
+            error.strip_suffix(" (os error 109)").unwrap().to_string()
+        } else {
+            "Inappropriate ioctl for device".to_string()
+        };
+
         expect_output_failure!(
             output,
-            if cfg!(windows) {
+            format!(
                 concat!(
                     "\n",
                     "bzip2: Compressed file ends unexpectedly;\n",
                     "	perhaps it is corrupted?  *Possible* reason follows.\n",
-                    "bzip2: The handle is invalid.\n",
+                    "bzip2: {reason}\n",
                     "	Input file = (stdin), output file = (stdout)\n",
                     "\n",
                     "It is possible that the compressed file(s) have become corrupted.\n",
@@ -465,23 +473,9 @@ mod decompress_command {
                     "You can use the `bzip2recover' program to attempt to recover\n",
                     "data from undamaged sections of corrupted files.\n",
                     "\n",
-                )
-            } else {
-                concat!(
-                    "\n",
-                    "bzip2: Compressed file ends unexpectedly;\n",
-                    "	perhaps it is corrupted?  *Possible* reason follows.\n",
-                    "bzip2: Inappropriate ioctl for device\n",
-                    "	Input file = (stdin), output file = (stdout)\n",
-                    "\n",
-                    "It is possible that the compressed file(s) have become corrupted.\n",
-                    "You can use the -tvv option to test integrity of such files.\n",
-                    "\n",
-                    "You can use the `bzip2recover' program to attempt to recover\n",
-                    "data from undamaged sections of corrupted files.\n",
-                    "\n",
-                )
-            },
+                ),
+                reason = reason
+            ),
         );
     }
 
