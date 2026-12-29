@@ -842,6 +842,8 @@ fn crcError(config: &Config) -> ! {
 
 fn compressedStreamEOF(config: &Config) -> ! {
     if config.noisy {
+        let last_os_error = display_last_os_error();
+
         eprint!(
             concat!(
                 "\n",
@@ -850,11 +852,7 @@ fn compressedStreamEOF(config: &Config) -> ! {
             ),
             config.program_name.display(),
         );
-        eprintln!(
-            "{}: {}",
-            config.program_name.display(),
-            display_last_os_error()
-        );
+        eprintln!("{}: {}", config.program_name.display(), last_os_error);
         showFileNames(config);
         cadvise(config);
     }
@@ -872,15 +870,13 @@ fn exit_with_io_error(config: &Config, error: std::io::Error) -> ! {
 }
 
 fn ioError(config: &Config) -> ! {
+    let last_os_error = display_last_os_error();
+
     eprintln!(
         "\n{}: I/O or other error, bailing out.  Possible reason follows.",
         config.program_name.display(),
     );
-    eprintln!(
-        "{}: {}",
-        config.program_name.display(),
-        display_last_os_error()
-    );
+    eprintln!("{}: {}", config.program_name.display(), last_os_error);
     showFileNames(config);
     cleanUpAndFail(config, 1);
 }
