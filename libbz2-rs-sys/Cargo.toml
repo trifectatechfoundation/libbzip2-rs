@@ -9,6 +9,9 @@ repository.workspace = true
 publish.workspace = true
 rust-version.workspace = true
 
+[lints]
+workspace = true
+
 [features]
 default = ["std", "stdio"]
 c-allocator = ["dep:libc"] # use a malloc-based C allocator (rust is picked over c if both are configured)

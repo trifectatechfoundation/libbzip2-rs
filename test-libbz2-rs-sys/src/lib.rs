@@ -22,7 +22,7 @@ const SAMPLE1_BZ2: &[u8] = include_bytes!("../../tests/input/quick/sample1.bz2")
 #[macro_export]
 macro_rules! assert_eq_rs_c {
     ($($tt:tt)*) => {{
-        #[cfg(not(miri))]
+        #[cfg(not(any(miri, bsan)))]
         #[allow(clippy::macro_metavars_in_unsafe)]
         #[allow(unused_unsafe)]
         let _ng = unsafe {
@@ -59,7 +59,7 @@ macro_rules! assert_eq_rs_c {
             $($tt)*
         };
 
-        #[cfg(not(miri))]
+        #[cfg(not(any(miri, bsan)))]
         assert_eq!(_rs, _ng);
 
         _rs
