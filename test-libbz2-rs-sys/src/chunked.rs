@@ -147,11 +147,9 @@ fn decompress_rs_chunked_output<'a>(
 ) -> Result<&'a mut [u8], i32> {
     use libbz2_rs_sys::*;
 
-    let mut dest_len = dest.len() as core::ffi::c_uint;
-
     let mut strm: bz_stream = bz_stream::zeroed();
 
-    let mut ret = unsafe { BZ2_bzDecompressInit(&mut strm, 0, 0) };
+    let ret = unsafe { BZ2_bzDecompressInit(&mut strm, 0, 0) };
 
     if ret != 0 {
         return Err(ret);
@@ -160,35 +158,23 @@ fn decompress_rs_chunked_output<'a>(
     strm.next_in = source.as_ptr() as *mut core::ffi::c_char;
     strm.avail_in = source.len() as _;
 
+    let mut written = 0;
+    let mut result = Err(BZ_OUTBUFF_FULL);
     for chunk in dest.chunks_mut(256) {
         strm.next_out = chunk.as_mut_ptr().cast::<core::ffi::c_char>();
         strm.avail_out = chunk.len() as _;
 
-        ret = unsafe { BZ2_bzDecompress(&mut strm) };
-
+        let ret = unsafe { BZ2_bzDecompress(&mut strm) };
+        written += chunk.len() - strm.avail_out as usize;
         match ret {
-            0 => {
-                continue;
-            }
-            3 => {
-                unsafe { BZ2_bzDecompressEnd(&mut strm) };
-                return Err(-8);
-            }
-            4 => {
-                dest_len = dest_len.wrapping_sub(strm.avail_out);
-                unsafe { BZ2_bzDecompressEnd(&mut strm) };
-                return Ok(&mut dest[..dest_len as usize]);
-            }
-            _ => {
-                unsafe { BZ2_bzDecompressEnd(&mut strm) };
-                return Err(ret);
-            }
+            BZ_OK => continue,
+            BZ_STREAM_END => result = Ok(written),
+            err => result = Err(err),
         }
+        break;
     }
-
-    unsafe { BZ2_bzCompressEnd(&mut strm) };
-
-    Ok(&mut dest[..dest_len as usize])
+    unsafe { BZ2_bzDecompressEnd(&mut strm) };
+    Ok(&mut dest[..result?])
 }
 
 #[test]
@@ -197,7 +183,7 @@ fn decompress_chunked_output() {
     assert_eq!(err, 0);
 
     let mut dest_chunked = vec![0; 1 << 18];
-    let chunked = decompress_rs_chunked_input(&mut dest_chunked, SAMPLE1_BZ2, 1).unwrap();
+    let chunked = decompress_rs_chunked_output(&mut dest_chunked, SAMPLE1_BZ2).unwrap();
 
     assert_eq!(chunked.len(), dest.len());
     assert_eq!(chunked, dest);
@@ -206,15 +192,13 @@ fn decompress_chunked_output() {
 fn compress_rs_chunked_output<'a>(dest: &'a mut [u8], source: &[u8]) -> Result<&'a mut [u8], i32> {
     use libbz2_rs_sys::*;
 
-    let mut dest_len = dest.len() as core::ffi::c_uint;
-
     let mut strm: bz_stream = bz_stream::zeroed();
 
     let verbosity = 0;
     let block_size_100k = 9;
     let work_factor = 30;
 
-    let mut ret = unsafe { BZ2_bzCompressInit(&mut strm, block_size_100k, verbosity, work_factor) };
+    let ret = unsafe { BZ2_bzCompressInit(&mut strm, block_size_100k, verbosity, work_factor) };
 
     if ret != 0 {
         return Err(ret);
@@ -223,46 +207,29 @@ fn compress_rs_chunked_output<'a>(dest: &'a mut [u8], source: &[u8]) -> Result<&
     strm.next_in = source.as_ptr() as *mut core::ffi::c_char;
     strm.avail_in = source.len() as _;
 
+    let mut written = 0;
+    let mut result = Err(BZ_OUTBUFF_FULL);
     for chunk in dest.chunks_mut(256) {
         strm.next_out = chunk.as_mut_ptr().cast::<core::ffi::c_char>();
         strm.avail_out = chunk.len() as _;
 
-        ret = unsafe { BZ2_bzCompress(&mut strm, 0) };
-
-        match dbg!(ret) {
-            0 => {
-                continue;
-            }
-            1 => {
-                continue;
-            }
-            3 => {
-                unsafe { BZ2_bzCompressEnd(&mut strm) };
-                return Err(-8);
-            }
-            4 => {
-                dest_len = dest_len.wrapping_sub(strm.avail_out);
-                unsafe { BZ2_bzCompressEnd(&mut strm) };
-                return Ok(&mut dest[..dest_len as usize]);
-            }
-            _ => {
-                unsafe { BZ2_bzCompressEnd(&mut strm) };
-                return Err(ret);
-            }
+        let ret = unsafe { BZ2_bzCompress(&mut strm, BZ_FINISH) };
+        written += chunk.len() - strm.avail_out as usize;
+        match ret {
+            BZ_FINISH_OK => continue,
+            BZ_STREAM_END => result = Ok(written),
+            err => result = Err(err),
         }
+        break;
     }
-
-    ret = unsafe { BZ2_bzCompress(&mut strm, 2) };
-    assert_eq!(ret, 4);
-    dest_len = dest_len.wrapping_sub(strm.avail_out);
-
-    Ok(&mut dest[..dest_len as usize])
+    unsafe { BZ2_bzCompressEnd(&mut strm) };
+    Ok(&mut dest[..result?])
 }
 
 #[test]
 fn compress_chunked_output() {
     let mut dest_chunked = vec![0; 1 << 18];
-    let chunked = compress_rs_chunked_input(&mut dest_chunked, SAMPLE1_REF, 256).unwrap();
+    let chunked = compress_rs_chunked_output(&mut dest_chunked, SAMPLE1_REF).unwrap();
 
     if !cfg!(miri) {
         let (err, dest) = unsafe { compress_c(SAMPLE1_REF.as_ptr(), SAMPLE1_REF.len() as _, 9) };
@@ -271,6 +238,19 @@ fn compress_chunked_output() {
         assert_eq!(chunked.len(), dest.len());
         assert_eq!(chunked, dest);
     }
+}
+
+#[test]
+fn chunked_output_too_small() {
+    let mut dest = [0; 257];
+    assert_eq!(
+        compress_rs_chunked_output(&mut dest, SAMPLE1_REF).unwrap_err(),
+        libbz2_rs_sys::BZ_OUTBUFF_FULL
+    );
+    assert_eq!(
+        decompress_rs_chunked_output(&mut dest, SAMPLE1_BZ2).unwrap_err(),
+        libbz2_rs_sys::BZ_OUTBUFF_FULL
+    );
 }
 
 #[test]
